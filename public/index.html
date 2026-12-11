@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Quick Poll</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #fdf6ec;
+    color: #3a2e25;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 24px 16px 48px;
+  }
+  .wrap { width: 100%; max-width: 460px; }
+  h1 { font-size: 28px; text-align: center; margin-bottom: 6px; }
+  .sub { text-align: center; color: #8a7663; margin-bottom: 28px; font-size: 15px; }
+  h2 { font-size: 18px; margin-bottom: 14px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  button.name {
+    background: #fff;
+    border: 2px solid #ead9c2;
+    border-radius: 16px;
+    padding: 18px 10px;
+    font-size: 18px;
+    font-weight: 600;
+    color: #3a2e25;
+    cursor: pointer;
+    transition: all .15s ease;
+  }
+  button.name:hover { border-color: #d98e4a; transform: translateY(-1px); }
+  button.name.selected { background: #d98e4a; border-color: #d98e4a; color: #fff; }
+  button.name.voted { opacity: .45; }
+  button.name .tag { display: block; font-size: 12px; font-weight: 500; margin-top: 4px; color: #8a7663; }
+  button.name.selected .tag { color: #ffe9d2; }
+  .hidden { display: none; }
+  .back {
+    background: none; border: none; color: #b06a2c; font-size: 15px;
+    cursor: pointer; margin-bottom: 16px; padding: 0; font-weight: 600;
+  }
+  .msg { text-align: center; margin-top: 18px; font-size: 15px; min-height: 22px; }
+  .msg.error { color: #c0392b; }
+  .msg.ok { color: #2e7d4f; font-weight: 600; }
+  .result-row { margin-bottom: 14px; }
+  .result-top { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 6px; }
+  .bar-bg { background: #f0e2cd; border-radius: 999px; height: 16px; overflow: hidden; }
+  .bar { background: #7a9e6e; height: 100%; border-radius: 999px; transition: width .4s ease; }
+  .bar.lead { background: #d98e4a; }
+  .meta { text-align: center; color: #8a7663; margin-top: 20px; font-size: 14px; }
+  .refresh {
+    display: block; margin: 18px auto 0; background: #3a2e25; color: #fff;
+    border: none; border-radius: 999px; padding: 12px 28px; font-size: 15px;
+    font-weight: 600; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Quick Poll</h1>
+  <p class="sub">Say who you are, then vote for one other person.</p>
+
+  <section id="step-who">
+    <h2>Who are you?</h2>
+    <div class="grid" id="who-grid"></div>
+  </section>
+
+  <section id="step-vote" class="hidden">
+    <button class="back" id="back-btn">&larr; Not you? Go back</button>
+    <h2 id="vote-title"></h2>
+    <div class="grid" id="vote-grid"></div>
+  </section>
+
+  <section id="step-results" class="hidden">
+    <h2>Results</h2>
+    <div id="results"></div>
+    <p class="meta" id="results-meta"></p>
+    <button class="refresh" id="refresh-btn">Refresh results</button>
+  </section>
+
+  <p class="msg" id="msg"></p>
+</div>
+
+<script>
+  const PEOPLE = ['dagi', 'su', 'chanely', 'thay', 'lucious', 'maya', 'cam', 'kinza'];
+  const label = n => n.charAt(0).toUpperCase() + n.slice(1);
+  let me = null;
+  let votedSet = new Set();
+
+  const $ = id => document.getElementById(id);
+  const msg = (text, kind) => { const m = $('msg'); m.textContent = text || ''; m.className = 'msg ' + (kind || ''); };
+
+  function show(step) {
+    for (const s of ['step-who', 'step-vote', 'step-results']) {
+      $(s).classList.toggle('hidden', s !== step);
+    }
+  }
+
+  async function loadVoted() {
+    try {
+      const r = await fetch('/api/results');
+      const data = await r.json();
+      votedSet = new Set(data.voted);
+    } catch (e) { /* keep empty */ }
+  }
+
+  function renderWho() {
+    const grid = $('who-grid');
+    grid.innerHTML = '';
+    for (const p of PEOPLE) {
+      const b = document.createElement('button');
+      b.className = 'name' + (votedSet.has(p) ? ' voted' : '');
+      b.innerHTML = label(p) + (votedSet.has(p) ? '<span class="tag">already voted</span>' : '');
+      b.onclick = () => {
+        if (votedSet.has(p)) { msg(label(p) + ' already voted. Tap Results below to see how it stands.', ''); showResults(); return; }
+        me = p;
+        msg('');
+        renderVote();
+        show('step-vote');
+      };
+      grid.appendChild(b);
+    }
+  }
+
+  function renderVote() {
+    $('vote-title').textContent = 'Hi ' + label(me) + ', vote for one:';
+    const grid = $('vote-grid');
+    grid.innerHTML = '';
+    for (const p of PEOPLE) {
+      if (p === me) continue; // can't vote for yourself
+      const b = document.createElement('button');
+      b.className = 'name';
+      b.textContent = label(p);
+      b.onclick = () => castVote(p, b);
+      grid.appendChild(b);
+    }
+  }
+
+  async function castVote(choice, btn) {
+    btn.classList.add('selected');
+    try {
+      const r = await fetch('/api/vote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voter: me, choice })
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        msg(data.error || 'Something went wrong.', 'error');
+        if (data.alreadyVoted) { await loadVoted(); showResults(); }
+        return;
+      }
+      msg('Vote counted. Thanks, ' + label(me) + '!', 'ok');
+      await loadVoted();
+      showResults();
+    } catch (e) {
+      msg('Could not reach the poll. Try again.', 'error');
+    }
+  }
+
+  async function showResults() {
+    show('step-results');
+    const r = await fetch('/api/results');
+    const data = await r.json();
+    const max = Math.max(1, ...Object.values(data.tally));
+    const sorted = [...PEOPLE].sort((a, b) => data.tally[b] - data.tally[a]);
+    $('results').innerHTML = sorted.map(p => {
+      const n = data.tally[p];
+      const pct = Math.round((n / max) * 100);
+      const lead = n === max && n > 0;
+      return '<div class="result-row"><div class="result-top"><span>' + label(p) +
+        '</span><span>' + n + (n === 1 ? ' vote' : ' votes') + '</span></div>' +
+        '<div class="bar-bg"><div class="bar' + (lead ? ' lead' : '') + '" style="width:' + pct + '%"></div></div></div>';
+    }).join('');
+    $('results-meta').textContent = data.totalVotes + ' of ' + data.totalPeople + ' have voted';
+  }
+
+  $('back-btn').onclick = async () => { me = null; msg(''); await loadVoted(); renderWho(); show('step-who'); };
+  $('refresh-btn').onclick = showResults;
+
+  (async () => { await loadVoted(); renderWho(); })();
+</script>
+</body>
+</html>
