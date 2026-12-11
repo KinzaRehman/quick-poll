@@ -17,6 +17,10 @@
   }
   .wrap { width: 100%; max-width: 460px; }
   h1 { font-size: 28px; text-align: center; margin-bottom: 6px; }
+  .round-title {
+    text-align: center; font-size: 20px; font-weight: 700; color: #b06a2c;
+    margin-bottom: 4px; word-break: break-word;
+  }
   .sub { text-align: center; color: #8a7663; margin-bottom: 28px; font-size: 15px; }
   h2 { font-size: 18px; margin-bottom: 14px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -71,11 +75,25 @@
     display: block; margin: 14px auto 0; background: none; border: none;
     color: #b06a2c; font-size: 15px; font-weight: 600; cursor: pointer;
   }
+  .divider { border: none; border-top: 2px solid #ead9c2; margin: 32px 0 24px; }
+  .history-round {
+    background: #fff; border: 2px solid #ead9c2; border-radius: 16px;
+    padding: 16px; margin-bottom: 14px;
+  }
+  .history-round h3 { font-size: 16px; margin-bottom: 10px; color: #b06a2c; word-break: break-word; }
+  .history-line { display: flex; justify-content: space-between; font-size: 15px; padding: 3px 0; }
+  .history-line .winner { font-weight: 700; }
+  input[type="text"] {
+    width: 100%; padding: 14px 16px; font-size: 16px; border: 2px solid #ead9c2;
+    border-radius: 14px; background: #fff; color: #3a2e25; outline: none;
+  }
+  input[type="text"]:focus { border-color: #d98e4a; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>Quick Poll</h1>
+  <p class="round-title" id="round-title"></p>
   <p class="sub">Say who you are, then vote for one other person.</p>
 
   <section id="step-who">
@@ -110,11 +128,28 @@
   </section>
 
   <section id="step-results" class="hidden">
-    <h2>Results</h2>
+    <h2 id="results-title">Results</h2>
     <div id="results"></div>
     <p class="meta" id="results-meta"></p>
     <button class="refresh" id="refresh-btn">Refresh results</button>
     <button class="link-btn" id="results-vote-btn">Vote or fix a vote</button>
+    <button class="link-btn" id="copy-btn">Copy these results</button>
+
+    <hr class="divider" />
+    <h2>Start a new round</h2>
+    <p class="sub" style="text-align:left; margin-bottom:14px;">
+      This saves the results above and starts a fresh vote. Give the new round a reason:
+    </p>
+    <input type="text" id="new-round-title" placeholder="e.g. Who presents" maxlength="80" />
+    <div class="btn-row">
+      <button class="btn primary" id="new-round-btn">Save &amp; start new round</button>
+    </div>
+
+    <div id="history-wrap" class="hidden">
+      <hr class="divider" />
+      <h2>Past rounds</h2>
+      <div id="history"></div>
+    </div>
   </section>
 
   <p class="msg" id="msg"></p>
@@ -125,7 +160,7 @@
   const label = n => n.charAt(0).toUpperCase() + n.slice(1);
   let me = null;
   let pendingChoice = null;
-  let votedSet = new Set();
+  let state = null;
 
   const $ = id => document.getElementById(id);
   const msg = (text, kind) => { const m = $('msg'); m.textContent = text || ''; m.className = 'msg ' + (kind || ''); };
@@ -136,22 +171,22 @@
     }
   }
 
-  async function loadVoted() {
-    try {
-      const r = await fetch('/api/results');
-      const data = await r.json();
-      votedSet = new Set(data.voted);
-    } catch (e) { /* keep empty */ }
+  async function loadState() {
+    const r = await fetch('/api/state');
+    state = await r.json();
+    $('round-title').textContent = state.current.title;
+    return state;
   }
 
   async function goWho() {
     me = null; pendingChoice = null; msg('');
-    await loadVoted();
+    await loadState();
     renderWho();
     show('step-who');
   }
 
   function renderWho() {
+    const votedSet = new Set(state.current.voted);
     const grid = $('who-grid');
     grid.innerHTML = '';
     for (const p of PEOPLE) {
@@ -160,12 +195,11 @@
       b.innerHTML = label(p) + (votedSet.has(p) ? '<span class="tag">already voted</span>' : '');
       b.onclick = () => {
         msg('');
+        me = p;
         if (votedSet.has(p)) {
-          me = p;
           $('fix-title').textContent = label(p) + ' already voted. What do you want to do?';
           show('step-fix');
         } else {
-          me = p;
           renderVote();
           show('step-vote');
         }
@@ -204,7 +238,7 @@
       const data = await r.json();
       if (!r.ok) { msg(data.error || 'Something went wrong.', 'error'); return; }
       msg(data.changed ? 'Vote updated. Thanks, ' + label(me) + '!' : 'Vote counted. Thanks, ' + label(me) + '!', 'ok');
-      await loadVoted();
+      await loadState();
       showResults();
     } catch (e) {
       msg('Could not reach the poll. Try again.', 'error');
@@ -220,29 +254,90 @@
       });
       if (!r.ok) { msg('Something went wrong.', 'error'); return; }
       msg(label(me) + "'s vote was removed. They can vote again.", 'ok');
-      await loadVoted();
+      await loadState();
       showResults();
     } catch (e) {
       msg('Could not reach the poll. Try again.', 'error');
     }
   }
 
-  async function showResults() {
-    show('step-results');
-    const r = await fetch('/api/results');
-    const data = await r.json();
-    votedSet = new Set(data.voted);
-    const max = Math.max(1, ...Object.values(data.tally));
-    const sorted = [...PEOPLE].sort((a, b) => data.tally[b] - data.tally[a]);
-    $('results').innerHTML = sorted.map(p => {
-      const n = data.tally[p];
+  function resultsHTML(round) {
+    const max = Math.max(1, ...Object.values(round.tally));
+    const sorted = [...PEOPLE].sort((a, b) => round.tally[b] - round.tally[a]);
+    return sorted.map(p => {
+      const n = round.tally[p];
       const pct = Math.round((n / max) * 100);
       const lead = n === max && n > 0;
       return '<div class="result-row"><div class="result-top"><span>' + label(p) +
         '</span><span>' + n + (n === 1 ? ' vote' : ' votes') + '</span></div>' +
         '<div class="bar-bg"><div class="bar' + (lead ? ' lead' : '') + '" style="width:' + pct + '%"></div></div></div>';
     }).join('');
-    $('results-meta').textContent = data.totalVotes + ' of ' + data.totalPeople + ' have voted';
+  }
+
+  function historyHTML(round) {
+    const max = Math.max(...Object.values(round.tally));
+    const sorted = [...PEOPLE].sort((a, b) => round.tally[b] - round.tally[a]);
+    const lines = sorted.map(p => {
+      const n = round.tally[p];
+      const winner = n === max && n > 0;
+      return '<div class="history-line"><span class="' + (winner ? 'winner' : '') + '">' +
+        label(p) + (winner ? ' 🏆' : '') + '</span><span>' + n + (n === 1 ? ' vote' : ' votes') + '</span></div>';
+    }).join('');
+    return '<div class="history-round"><h3>' + escapeHTML(round.title) + '</h3>' + lines +
+      '<p class="meta" style="margin-top:10px;">' + round.totalVotes + ' of ' + round.totalPeople + ' voted</p></div>';
+  }
+
+  function escapeHTML(s) {
+    return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  async function showResults() {
+    await loadState();
+    show('step-results');
+    $('results-title').textContent = 'Results: ' + state.current.title;
+    $('results').innerHTML = resultsHTML(state.current);
+    $('results-meta').textContent = state.current.totalVotes + ' of ' + state.current.totalPeople + ' have voted';
+    if (state.history.length) {
+      $('history-wrap').classList.remove('hidden');
+      $('history').innerHTML = state.history.map(historyHTML).join('');
+    } else {
+      $('history-wrap').classList.add('hidden');
+    }
+  }
+
+  async function startNewRound() {
+    const title = $('new-round-title').value.trim();
+    if (!title) { msg('Give the new round a title first, like "Who presents".', 'error'); return; }
+    if (!confirm('Save the "' + state.current.title + '" results and start a new round: "' + title + '"?')) return;
+    try {
+      const r = await fetch('/api/rounds/new', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title })
+      });
+      const data = await r.json();
+      if (!r.ok) { msg(data.error || 'Something went wrong.', 'error'); return; }
+      $('new-round-title').value = '';
+      msg('New round started: ' + title, 'ok');
+      await loadState();
+      renderWho();
+      show('step-who');
+    } catch (e) {
+      msg('Could not reach the poll. Try again.', 'error');
+    }
+  }
+
+  async function copyResults() {
+    const round = state.current;
+    const sorted = [...PEOPLE].sort((a, b) => round.tally[b] - round.tally[a]);
+    const text = round.title + '\n' + sorted.map(p => label(p) + ': ' + round.tally[p]).join('\n') +
+      '\n(' + round.totalVotes + ' of ' + round.totalPeople + ' voted)';
+    try {
+      await navigator.clipboard.writeText(text);
+      msg('Results copied. Paste them anywhere to save.', 'ok');
+    } catch (e) {
+      msg('Copy did not work on this device.', 'error');
+    }
   }
 
   $('back-btn').onclick = goWho;
@@ -255,6 +350,8 @@
   $('see-results-btn').onclick = () => { msg(''); showResults(); };
   $('refresh-btn').onclick = showResults;
   $('results-vote-btn').onclick = goWho;
+  $('new-round-btn').onclick = startNewRound;
+  $('copy-btn').onclick = copyResults;
 
   goWho();
 </script>
