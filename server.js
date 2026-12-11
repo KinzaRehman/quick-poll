@@ -27,11 +27,17 @@ app.post('/api/vote', (req, res) => {
   if (voter === choice) {
     return res.status(400).json({ error: "You can't vote for yourself." });
   }
-  if (votes[voter]) {
-    return res.status(409).json({ error: 'You already voted.', alreadyVoted: true });
-  }
-
+  const changed = Boolean(votes[voter]);
   votes[voter] = choice;
+  res.json({ ok: true, changed });
+});
+
+app.post('/api/unvote', (req, res) => {
+  const voter = String(req.body.voter || '').toLowerCase();
+  if (!PEOPLE.includes(voter)) {
+    return res.status(400).json({ error: 'Unknown person.' });
+  }
+  delete votes[voter];
   res.json({ ok: true });
 });
 

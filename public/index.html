@@ -33,9 +33,8 @@
   }
   button.name:hover { border-color: #d98e4a; transform: translateY(-1px); }
   button.name.selected { background: #d98e4a; border-color: #d98e4a; color: #fff; }
-  button.name.voted { opacity: .45; }
+  button.name.voted { opacity: .55; }
   button.name .tag { display: block; font-size: 12px; font-weight: 500; margin-top: 4px; color: #8a7663; }
-  button.name.selected .tag { color: #ffe9d2; }
   .hidden { display: none; }
   .back {
     background: none; border: none; color: #b06a2c; font-size: 15px;
@@ -44,6 +43,19 @@
   .msg { text-align: center; margin-top: 18px; font-size: 15px; min-height: 22px; }
   .msg.error { color: #c0392b; }
   .msg.ok { color: #2e7d4f; font-weight: 600; }
+  .confirm-box {
+    background: #fff; border: 2px solid #ead9c2; border-radius: 16px;
+    padding: 22px; text-align: center; font-size: 18px; line-height: 1.5;
+  }
+  .confirm-box strong { color: #b06a2c; }
+  .btn-row { display: flex; gap: 12px; margin-top: 18px; }
+  .btn {
+    flex: 1; border: none; border-radius: 999px; padding: 14px 10px;
+    font-size: 16px; font-weight: 600; cursor: pointer;
+  }
+  .btn.primary { background: #d98e4a; color: #fff; }
+  .btn.ghost { background: #fff; border: 2px solid #ead9c2; color: #3a2e25; }
+  .stack { display: flex; flex-direction: column; gap: 12px; }
   .result-row { margin-bottom: 14px; }
   .result-top { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 6px; }
   .bar-bg { background: #f0e2cd; border-radius: 999px; height: 16px; overflow: hidden; }
@@ -55,6 +67,10 @@
     border: none; border-radius: 999px; padding: 12px 28px; font-size: 15px;
     font-weight: 600; cursor: pointer;
   }
+  .link-btn {
+    display: block; margin: 14px auto 0; background: none; border: none;
+    color: #b06a2c; font-size: 15px; font-weight: 600; cursor: pointer;
+  }
 </style>
 </head>
 <body>
@@ -65,6 +81,7 @@
   <section id="step-who">
     <h2>Who are you?</h2>
     <div class="grid" id="who-grid"></div>
+    <button class="link-btn" id="see-results-btn">See results</button>
   </section>
 
   <section id="step-vote" class="hidden">
@@ -73,11 +90,31 @@
     <div class="grid" id="vote-grid"></div>
   </section>
 
+  <section id="step-confirm" class="hidden">
+    <h2>Double-check</h2>
+    <div class="confirm-box" id="confirm-text"></div>
+    <div class="btn-row">
+      <button class="btn ghost" id="confirm-back">Go back</button>
+      <button class="btn primary" id="confirm-yes">Yes, vote</button>
+    </div>
+  </section>
+
+  <section id="step-fix" class="hidden">
+    <button class="back" id="fix-back">&larr; Go back</button>
+    <h2 id="fix-title"></h2>
+    <div class="stack">
+      <button class="btn primary" id="fix-change">Change this vote</button>
+      <button class="btn ghost" id="fix-undo">Undo it, that wasn't them</button>
+      <button class="btn ghost" id="fix-results">See results</button>
+    </div>
+  </section>
+
   <section id="step-results" class="hidden">
     <h2>Results</h2>
     <div id="results"></div>
     <p class="meta" id="results-meta"></p>
     <button class="refresh" id="refresh-btn">Refresh results</button>
+    <button class="link-btn" id="results-vote-btn">Vote or fix a vote</button>
   </section>
 
   <p class="msg" id="msg"></p>
@@ -87,13 +124,14 @@
   const PEOPLE = ['dagi', 'su', 'chanely', 'thay', 'lucious', 'maya', 'cam', 'kinza'];
   const label = n => n.charAt(0).toUpperCase() + n.slice(1);
   let me = null;
+  let pendingChoice = null;
   let votedSet = new Set();
 
   const $ = id => document.getElementById(id);
   const msg = (text, kind) => { const m = $('msg'); m.textContent = text || ''; m.className = 'msg ' + (kind || ''); };
 
   function show(step) {
-    for (const s of ['step-who', 'step-vote', 'step-results']) {
+    for (const s of ['step-who', 'step-vote', 'step-confirm', 'step-fix', 'step-results']) {
       $(s).classList.toggle('hidden', s !== step);
     }
   }
@@ -106,6 +144,13 @@
     } catch (e) { /* keep empty */ }
   }
 
+  async function goWho() {
+    me = null; pendingChoice = null; msg('');
+    await loadVoted();
+    renderWho();
+    show('step-who');
+  }
+
   function renderWho() {
     const grid = $('who-grid');
     grid.innerHTML = '';
@@ -114,11 +159,16 @@
       b.className = 'name' + (votedSet.has(p) ? ' voted' : '');
       b.innerHTML = label(p) + (votedSet.has(p) ? '<span class="tag">already voted</span>' : '');
       b.onclick = () => {
-        if (votedSet.has(p)) { msg(label(p) + ' already voted. Tap Results below to see how it stands.', ''); showResults(); return; }
-        me = p;
         msg('');
-        renderVote();
-        show('step-vote');
+        if (votedSet.has(p)) {
+          me = p;
+          $('fix-title').textContent = label(p) + ' already voted. What do you want to do?';
+          show('step-fix');
+        } else {
+          me = p;
+          renderVote();
+          show('step-vote');
+        }
       };
       grid.appendChild(b);
     }
@@ -133,26 +183,43 @@
       const b = document.createElement('button');
       b.className = 'name';
       b.textContent = label(p);
-      b.onclick = () => castVote(p, b);
+      b.onclick = () => {
+        pendingChoice = p;
+        $('confirm-text').innerHTML =
+          'You are <strong>' + label(me) + '</strong>, voting for <strong>' + label(p) + '</strong>.<br>Is that right?';
+        msg('');
+        show('step-confirm');
+      };
       grid.appendChild(b);
     }
   }
 
-  async function castVote(choice, btn) {
-    btn.classList.add('selected');
+  async function castVote() {
     try {
       const r = await fetch('/api/vote', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ voter: me, choice })
+        body: JSON.stringify({ voter: me, choice: pendingChoice })
       });
       const data = await r.json();
-      if (!r.ok) {
-        msg(data.error || 'Something went wrong.', 'error');
-        if (data.alreadyVoted) { await loadVoted(); showResults(); }
-        return;
-      }
-      msg('Vote counted. Thanks, ' + label(me) + '!', 'ok');
+      if (!r.ok) { msg(data.error || 'Something went wrong.', 'error'); return; }
+      msg(data.changed ? 'Vote updated. Thanks, ' + label(me) + '!' : 'Vote counted. Thanks, ' + label(me) + '!', 'ok');
+      await loadVoted();
+      showResults();
+    } catch (e) {
+      msg('Could not reach the poll. Try again.', 'error');
+    }
+  }
+
+  async function undoVote() {
+    try {
+      const r = await fetch('/api/unvote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voter: me })
+      });
+      if (!r.ok) { msg('Something went wrong.', 'error'); return; }
+      msg(label(me) + "'s vote was removed. They can vote again.", 'ok');
       await loadVoted();
       showResults();
     } catch (e) {
@@ -164,6 +231,7 @@
     show('step-results');
     const r = await fetch('/api/results');
     const data = await r.json();
+    votedSet = new Set(data.voted);
     const max = Math.max(1, ...Object.values(data.tally));
     const sorted = [...PEOPLE].sort((a, b) => data.tally[b] - data.tally[a]);
     $('results').innerHTML = sorted.map(p => {
@@ -177,10 +245,18 @@
     $('results-meta').textContent = data.totalVotes + ' of ' + data.totalPeople + ' have voted';
   }
 
-  $('back-btn').onclick = async () => { me = null; msg(''); await loadVoted(); renderWho(); show('step-who'); };
+  $('back-btn').onclick = goWho;
+  $('fix-back').onclick = goWho;
+  $('confirm-back').onclick = () => { pendingChoice = null; msg(''); renderVote(); show('step-vote'); };
+  $('confirm-yes').onclick = castVote;
+  $('fix-change').onclick = () => { msg(''); renderVote(); show('step-vote'); };
+  $('fix-undo').onclick = undoVote;
+  $('fix-results').onclick = () => { msg(''); showResults(); };
+  $('see-results-btn').onclick = () => { msg(''); showResults(); };
   $('refresh-btn').onclick = showResults;
+  $('results-vote-btn').onclick = goWho;
 
-  (async () => { await loadVoted(); renderWho(); })();
+  goWho();
 </script>
 </body>
 </html>
