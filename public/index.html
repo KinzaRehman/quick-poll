@@ -23,6 +23,33 @@
   }
   .sub { text-align: center; color: #8a7663; margin-bottom: 28px; font-size: 15px; }
   h2 { font-size: 18px; margin-bottom: 14px; }
+  label.field { display: block; font-weight: 600; margin: 18px 0 8px; font-size: 15px; }
+  input[type="text"], textarea {
+    width: 100%; padding: 14px 16px; font-size: 16px; border: 2px solid #ead9c2;
+    border-radius: 14px; background: #fff; color: #3a2e25; outline: none;
+    font-family: inherit;
+  }
+  textarea { min-height: 130px; resize: vertical; line-height: 1.5; }
+  input[type="text"]:focus, textarea:focus { border-color: #d98e4a; }
+  .hint { color: #8a7663; font-size: 13px; margin-top: 6px; }
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    background: #fff; border: 2px solid #ead9c2; border-radius: 14px;
+    padding: 14px 16px; margin-top: 14px; cursor: pointer;
+  }
+  .toggle-row .t-title { font-weight: 600; font-size: 15px; }
+  .toggle-row .t-sub { color: #8a7663; font-size: 13px; margin-top: 2px; }
+  .switch {
+    flex: none; width: 52px; height: 30px; border-radius: 999px; background: #e3d3ba;
+    position: relative; transition: background .15s ease;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px;
+    border-radius: 50%; background: #fff; transition: left .15s ease;
+    box-shadow: 0 1px 3px rgba(0,0,0,.25);
+  }
+  .toggle-row.on .switch { background: #d98e4a; }
+  .toggle-row.on .switch::after { left: 25px; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   button.name {
     background: #fff;
@@ -34,6 +61,7 @@
     color: #3a2e25;
     cursor: pointer;
     transition: all .15s ease;
+    word-break: break-word;
   }
   button.name:hover { border-color: #d98e4a; transform: translateY(-1px); }
   button.name.selected { background: #d98e4a; border-color: #d98e4a; color: #fff; }
@@ -59,6 +87,7 @@
   }
   .btn.primary { background: #d98e4a; color: #fff; }
   .btn.ghost { background: #fff; border: 2px solid #ead9c2; color: #3a2e25; }
+  .btn.big { width: 100%; padding: 16px; font-size: 17px; margin-top: 22px; }
   .stack { display: flex; flex-direction: column; gap: 12px; }
   .result-row { margin-bottom: 14px; }
   .result-top { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 6px; }
@@ -76,132 +105,248 @@
     color: #b06a2c; font-size: 15px; font-weight: 600; cursor: pointer;
   }
   .divider { border: none; border-top: 2px solid #ead9c2; margin: 32px 0 24px; }
-  .history-round {
+  .history-round, .poll-card {
     background: #fff; border: 2px solid #ead9c2; border-radius: 16px;
     padding: 16px; margin-bottom: 14px;
   }
-  .history-round h3 { font-size: 16px; margin-bottom: 10px; color: #b06a2c; word-break: break-word; }
+  .history-round h3, .poll-card h3 { font-size: 16px; margin-bottom: 10px; color: #b06a2c; word-break: break-word; }
+  .poll-card { cursor: pointer; }
+  .poll-card .meta { text-align: left; margin-top: 4px; }
   .history-line { display: flex; justify-content: space-between; font-size: 15px; padding: 3px 0; }
   .history-line .winner { font-weight: 700; }
-  input[type="text"] {
-    width: 100%; padding: 14px 16px; font-size: 16px; border: 2px solid #ead9c2;
-    border-radius: 14px; background: #fff; color: #3a2e25; outline: none;
+  .share-box {
+    background: #fff; border: 2px dashed #d98e4a; border-radius: 14px;
+    padding: 14px 16px; margin-bottom: 22px; text-align: center;
   }
-  input[type="text"]:focus { border-color: #d98e4a; }
+  .share-box .url { font-size: 14px; word-break: break-all; color: #3a2e25; font-weight: 600; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>Quick Poll</h1>
   <p class="round-title" id="round-title"></p>
-  <p class="sub">Say who you are, then vote for one other person.</p>
+  <p class="sub" id="page-sub">Create a poll, share the link, everyone votes.</p>
 
-  <section id="step-who">
-    <h2>Who are you?</h2>
-    <div class="grid" id="who-grid"></div>
-    <button class="link-btn" id="see-results-btn">See results</button>
-  </section>
+  <!-- HOME: create + list -->
+  <section id="view-home" class="hidden">
+    <h2>Create your own poll</h2>
+    <label class="field" for="poll-title">Title or question</label>
+    <input type="text" id="poll-title" placeholder="e.g. Which house wins?" maxlength="120" />
+    <label class="field" for="poll-options">Options</label>
+    <textarea id="poll-options" placeholder="One option per line, like:&#10;House Moses&#10;House ..."></textarea>
+    <p class="hint">One option per line. Names, houses, anything.</p>
 
-  <section id="step-vote" class="hidden">
-    <button class="back" id="back-btn">&larr; Not you? Go back</button>
-    <h2 id="vote-title"></h2>
-    <div class="grid" id="vote-grid"></div>
-  </section>
-
-  <section id="step-confirm" class="hidden">
-    <h2>Double-check</h2>
-    <div class="confirm-box" id="confirm-text"></div>
-    <div class="btn-row">
-      <button class="btn ghost" id="confirm-back">Go back</button>
-      <button class="btn primary" id="confirm-yes">Yes, vote</button>
+    <div class="toggle-row" id="toggle-identify">
+      <div>
+        <div class="t-title">Voters say who they are</div>
+        <div class="t-sub">Each voter picks their own name from the options first. Good for people polls.</div>
+      </div>
+      <div class="switch"></div>
     </div>
-  </section>
-
-  <section id="step-fix" class="hidden">
-    <button class="back" id="fix-back">&larr; Go back</button>
-    <h2 id="fix-title"></h2>
-    <div class="stack">
-      <button class="btn primary" id="fix-change">Change this vote</button>
-      <button class="btn ghost" id="fix-undo">Undo it, that wasn't them</button>
-      <button class="btn ghost" id="fix-results">See results</button>
-    </div>
-  </section>
-
-  <section id="step-results" class="hidden">
-    <h2 id="results-title">Results</h2>
-    <div id="results"></div>
-    <p class="meta" id="results-meta"></p>
-    <button class="refresh" id="refresh-btn">Refresh results</button>
-    <button class="link-btn" id="results-vote-btn">Vote or fix a vote</button>
-    <button class="link-btn" id="copy-btn">Copy these results</button>
-
-    <hr class="divider" />
-    <h2>Start a new round</h2>
-    <p class="sub" style="text-align:left; margin-bottom:14px;">
-      This saves the results above and starts a fresh vote. Give the new round a reason:
-    </p>
-    <input type="text" id="new-round-title" placeholder="e.g. Who presents" maxlength="80" />
-    <div class="btn-row">
-      <button class="btn primary" id="new-round-btn">Save &amp; start new round</button>
+    <div class="toggle-row hidden" id="toggle-self">
+      <div>
+        <div class="t-title">Allow voting for yourself</div>
+        <div class="t-sub">On: your own name is in the list. Off: you must pick someone else.</div>
+      </div>
+      <div class="switch"></div>
     </div>
 
-    <div id="history-wrap" class="hidden">
+    <button class="btn primary big" id="create-btn">Create poll</button>
+
+    <div id="poll-list-wrap" class="hidden">
       <hr class="divider" />
-      <h2>Past rounds</h2>
-      <div id="history"></div>
+      <h2>Polls</h2>
+      <div id="poll-list"></div>
     </div>
   </section>
+
+  <!-- POLL -->
+  <div id="view-poll" class="hidden">
+    <div class="share-box">
+      <div class="hint" style="margin:0 0 6px;">Share this link so everyone can vote:</div>
+      <div class="url" id="share-url"></div>
+      <button class="link-btn" id="copy-link-btn" style="margin-top:8px;">Copy link</button>
+    </div>
+
+    <section id="step-who" class="hidden">
+      <h2>Who are you?</h2>
+      <div class="grid" id="who-grid"></div>
+      <button class="link-btn" id="see-results-btn">See results</button>
+    </section>
+
+    <section id="step-vote" class="hidden">
+      <button class="back hidden" id="back-btn">&larr; Not you? Go back</button>
+      <h2 id="vote-title"></h2>
+      <div class="grid" id="vote-grid"></div>
+      <button class="link-btn hidden" id="vote-results-btn">See results</button>
+    </section>
+
+    <section id="step-confirm" class="hidden">
+      <h2>Double-check</h2>
+      <div class="confirm-box" id="confirm-text"></div>
+      <div class="btn-row">
+        <button class="btn ghost" id="confirm-back">Go back</button>
+        <button class="btn primary" id="confirm-yes">Yes, vote</button>
+      </div>
+    </section>
+
+    <section id="step-fix" class="hidden">
+      <button class="back" id="fix-back">&larr; Go back</button>
+      <h2 id="fix-title"></h2>
+      <div class="stack">
+        <button class="btn primary" id="fix-change">Change this vote</button>
+        <button class="btn ghost" id="fix-undo">Undo it, that wasn't them</button>
+        <button class="btn ghost" id="fix-results">See results</button>
+      </div>
+    </section>
+
+    <section id="step-results" class="hidden">
+      <h2 id="results-title">Results</h2>
+      <div id="results"></div>
+      <p class="meta" id="results-meta"></p>
+      <button class="refresh" id="refresh-btn">Refresh results</button>
+      <button class="link-btn" id="results-vote-btn">Vote or fix a vote</button>
+      <button class="link-btn" id="copy-btn">Copy these results</button>
+
+      <hr class="divider" />
+      <h2>Start a new round</h2>
+      <p class="sub" style="text-align:left; margin-bottom:14px;">
+        This saves the results above and starts a fresh vote. Give the new round a reason:
+      </p>
+      <input type="text" id="new-round-title" placeholder="e.g. Final round" maxlength="120" />
+      <div class="btn-row">
+        <button class="btn primary" id="new-round-btn">Save &amp; start new round</button>
+      </div>
+
+      <div id="history-wrap" class="hidden">
+        <hr class="divider" />
+        <h2>Past rounds</h2>
+        <div id="history"></div>
+      </div>
+    </section>
+
+    <button class="link-btn" id="home-btn">Create another poll</button>
+  </div>
 
   <p class="msg" id="msg"></p>
 </div>
 
 <script>
-  const PEOPLE = ['dagi', 'su', 'chanely', 'thay', 'lucious', 'maya', 'cam', 'kinza'];
-  const label = n => n.charAt(0).toUpperCase() + n.slice(1);
-  let me = null;
-  let pendingChoice = null;
-  let state = null;
-
   const $ = id => document.getElementById(id);
   const msg = (text, kind) => { const m = $('msg'); m.textContent = text || ''; m.className = 'msg ' + (kind || ''); };
+  const escapeHTML = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  const pollId = (location.pathname.match(/^\/p\/([a-z0-9]+)/i) || [])[1] || null;
+  let poll = null;
+  let me = null;            // identified voter name, or anonymous token
+  let pendingChoice = null;
+  let createIdentify = false;
+  let createAllowSelf = false;
+
+  function anonToken() {
+    let t = localStorage.getItem('qp-token-' + pollId);
+    if (!t) {
+      t = 'anon-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+      localStorage.setItem('qp-token-' + pollId, t);
+    }
+    return t;
+  }
+
+  /* ---------- HOME ---------- */
+  async function loadHome() {
+    $('view-home').classList.remove('hidden');
+    $('round-title').textContent = '';
+    try {
+      const r = await fetch('/api/polls');
+      const data = await r.json();
+      if (data.polls.length) {
+        $('poll-list-wrap').classList.remove('hidden');
+        $('poll-list').innerHTML = data.polls.map(p =>
+          '<div class="poll-card" data-id="' + p.id + '"><h3>' + escapeHTML(p.title) + '</h3>' +
+          '<p class="meta">' + p.totalVotes + (p.totalVotes === 1 ? ' vote' : ' votes') + ' so far</p></div>'
+        ).join('');
+        document.querySelectorAll('.poll-card').forEach(card => {
+          card.onclick = () => { location.href = '/p/' + card.dataset.id; };
+        });
+      }
+    } catch (e) { /* list is optional */ }
+  }
+
+  function wireToggle(el, get, set) {
+    el.onclick = () => { set(!get()); el.classList.toggle('on', get()); };
+  }
+  wireToggle($('toggle-identify'), () => createIdentify, v => {
+    createIdentify = v;
+    $('toggle-self').classList.toggle('hidden', !v);
+  });
+  wireToggle($('toggle-self'), () => createAllowSelf, v => { createAllowSelf = v; });
+
+  $('create-btn').onclick = async () => {
+    const title = $('poll-title').value.trim();
+    const options = $('poll-options').value.split('\n').map(s => s.trim()).filter(Boolean);
+    if (!title) { msg('Give your poll a title first.', 'error'); return; }
+    if (options.length < 2) { msg('Add at least 2 options, one per line.', 'error'); return; }
+    try {
+      const r = await fetch('/api/polls', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, options, identify: createIdentify, allowSelf: createAllowSelf })
+      });
+      const data = await r.json();
+      if (!r.ok) { msg(data.error || 'Something went wrong.', 'error'); return; }
+      location.href = '/p/' + data.id;
+    } catch (e) {
+      msg('Could not reach the poll. Try again.', 'error');
+    }
+  };
+
+  /* ---------- POLL ---------- */
   function show(step) {
     for (const s of ['step-who', 'step-vote', 'step-confirm', 'step-fix', 'step-results']) {
       $(s).classList.toggle('hidden', s !== step);
     }
   }
 
-  async function loadState() {
-    const r = await fetch('/api/state');
-    state = await r.json();
-    $('round-title').textContent = state.current.title;
-    return state;
+  async function loadPoll() {
+    const r = await fetch('/api/polls/' + pollId + '/state');
+    if (!r.ok) {
+      msg('This poll was not found. It may have expired, create a new one below.', 'error');
+      $('view-poll').classList.add('hidden');
+      loadHome();
+      return false;
+    }
+    poll = await r.json();
+    $('round-title').textContent = poll.current.title;
+    $('page-sub').textContent = poll.identify
+      ? (poll.allowSelf ? 'Say who you are, then vote. Voting for yourself is allowed.'
+                        : 'Say who you are, then vote for one other person.')
+      : 'Tap your pick to vote.';
+    return true;
   }
 
-  async function goWho() {
-    me = null; pendingChoice = null; msg('');
-    await loadState();
-    renderWho();
-    show('step-who');
+  async function goStart() {
+    me = poll.identify ? null : anonToken();
+    pendingChoice = null; msg('');
+    if (!await loadPoll()) return;
+    if (poll.identify) { renderWho(); show('step-who'); }
+    else { renderVote(); show('step-vote'); }
   }
 
   function renderWho() {
-    const votedSet = new Set(state.current.voted);
+    const votedSet = new Set(poll.current.voted);
     const grid = $('who-grid');
     grid.innerHTML = '';
-    for (const p of PEOPLE) {
+    for (const p of poll.options) {
       const b = document.createElement('button');
       b.className = 'name' + (votedSet.has(p) ? ' voted' : '');
-      b.innerHTML = label(p) + (votedSet.has(p) ? '<span class="tag">already voted</span>' : '');
+      b.innerHTML = escapeHTML(p) + (votedSet.has(p) ? '<span class="tag">already voted</span>' : '');
       b.onclick = () => {
-        msg('');
-        me = p;
+        msg(''); me = p;
         if (votedSet.has(p)) {
-          $('fix-title').textContent = label(p) + ' already voted. What do you want to do?';
+          $('fix-title').textContent = p + ' already voted. What do you want to do?';
           show('step-fix');
         } else {
-          renderVote();
-          show('step-vote');
+          renderVote(); show('step-vote');
         }
       };
       grid.appendChild(b);
@@ -209,18 +354,22 @@
   }
 
   function renderVote() {
-    $('vote-title').textContent = 'Hi ' + label(me) + ', vote for one:';
+    $('back-btn').classList.toggle('hidden', !poll.identify);
+    $('vote-results-btn').classList.toggle('hidden', poll.identify);
+    $('vote-title').textContent = poll.identify ? 'Hi ' + me + ', vote for one:' : 'Vote for one:';
+    const myChoice = localStorage.getItem('qp-choice-' + pollId);
     const grid = $('vote-grid');
     grid.innerHTML = '';
-    for (const p of PEOPLE) {
-      if (p === me) continue; // can't vote for yourself
+    for (const p of poll.options) {
+      if (poll.identify && !poll.allowSelf && p === me) continue;
       const b = document.createElement('button');
-      b.className = 'name';
-      b.textContent = label(p);
+      b.className = 'name' + (!poll.identify && myChoice === p ? ' selected' : '');
+      b.innerHTML = escapeHTML(p) + (!poll.identify && myChoice === p ? '<span class="tag">your vote</span>' : '');
       b.onclick = () => {
         pendingChoice = p;
-        $('confirm-text').innerHTML =
-          'You are <strong>' + label(me) + '</strong>, voting for <strong>' + label(p) + '</strong>.<br>Is that right?';
+        $('confirm-text').innerHTML = poll.identify
+          ? 'You are <strong>' + escapeHTML(me) + '</strong>, voting for <strong>' + escapeHTML(p) + '</strong>.<br>Is that right?'
+          : 'You are voting for <strong>' + escapeHTML(p) + '</strong>.<br>Is that right?';
         msg('');
         show('step-confirm');
       };
@@ -230,15 +379,16 @@
 
   async function castVote() {
     try {
-      const r = await fetch('/api/vote', {
+      const r = await fetch('/api/polls/' + pollId + '/vote', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ voter: me, choice: pendingChoice })
       });
       const data = await r.json();
       if (!r.ok) { msg(data.error || 'Something went wrong.', 'error'); return; }
-      msg(data.changed ? 'Vote updated. Thanks, ' + label(me) + '!' : 'Vote counted. Thanks, ' + label(me) + '!', 'ok');
-      await loadState();
+      if (!poll.identify) localStorage.setItem('qp-choice-' + pollId, pendingChoice);
+      msg(data.changed ? 'Vote updated!' : 'Vote counted!', 'ok');
+      await loadPoll();
       showResults();
     } catch (e) {
       msg('Could not reach the poll. Try again.', 'error');
@@ -247,14 +397,14 @@
 
   async function undoVote() {
     try {
-      const r = await fetch('/api/unvote', {
+      const r = await fetch('/api/polls/' + pollId + '/unvote', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ voter: me })
       });
       if (!r.ok) { msg('Something went wrong.', 'error'); return; }
-      msg(label(me) + "'s vote was removed. They can vote again.", 'ok');
-      await loadState();
+      msg(me + "'s vote was removed. They can vote again.", 'ok');
+      await loadPoll();
       showResults();
     } catch (e) {
       msg('Could not reach the poll. Try again.', 'error');
@@ -263,12 +413,12 @@
 
   function resultsHTML(round) {
     const max = Math.max(1, ...Object.values(round.tally));
-    const sorted = [...PEOPLE].sort((a, b) => round.tally[b] - round.tally[a]);
+    const sorted = [...poll.options].sort((a, b) => round.tally[b] - round.tally[a]);
     return sorted.map(p => {
       const n = round.tally[p];
       const pct = Math.round((n / max) * 100);
       const lead = n === max && n > 0;
-      return '<div class="result-row"><div class="result-top"><span>' + label(p) +
+      return '<div class="result-row"><div class="result-top"><span>' + escapeHTML(p) +
         '</span><span>' + n + (n === 1 ? ' vote' : ' votes') + '</span></div>' +
         '<div class="bar-bg"><div class="bar' + (lead ? ' lead' : '') + '" style="width:' + pct + '%"></div></div></div>';
     }).join('');
@@ -276,30 +426,28 @@
 
   function historyHTML(round) {
     const max = Math.max(...Object.values(round.tally));
-    const sorted = [...PEOPLE].sort((a, b) => round.tally[b] - round.tally[a]);
+    const sorted = [...poll.options].sort((a, b) => round.tally[b] - round.tally[a]);
     const lines = sorted.map(p => {
       const n = round.tally[p];
       const winner = n === max && n > 0;
       return '<div class="history-line"><span class="' + (winner ? 'winner' : '') + '">' +
-        label(p) + (winner ? ' 🏆' : '') + '</span><span>' + n + (n === 1 ? ' vote' : ' votes') + '</span></div>';
+        escapeHTML(p) + (winner ? ' 🏆' : '') + '</span><span>' + n + (n === 1 ? ' vote' : ' votes') + '</span></div>';
     }).join('');
     return '<div class="history-round"><h3>' + escapeHTML(round.title) + '</h3>' + lines +
-      '<p class="meta" style="margin-top:10px;">' + round.totalVotes + ' of ' + round.totalPeople + ' voted</p></div>';
-  }
-
-  function escapeHTML(s) {
-    return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      '<p class="meta" style="margin-top:10px;">' + round.totalVotes + (round.totalVotes === 1 ? ' vote' : ' votes') + '</p></div>';
   }
 
   async function showResults() {
-    await loadState();
+    await loadPoll();
     show('step-results');
-    $('results-title').textContent = 'Results: ' + state.current.title;
-    $('results').innerHTML = resultsHTML(state.current);
-    $('results-meta').textContent = state.current.totalVotes + ' of ' + state.current.totalPeople + ' have voted';
-    if (state.history.length) {
+    $('results-title').textContent = 'Results: ' + poll.current.title;
+    $('results').innerHTML = resultsHTML(poll.current);
+    $('results-meta').textContent = poll.current.totalPeople
+      ? poll.current.totalVotes + ' of ' + poll.current.totalPeople + ' have voted'
+      : poll.current.totalVotes + (poll.current.totalVotes === 1 ? ' vote' : ' votes') + ' so far';
+    if (poll.history.length) {
       $('history-wrap').classList.remove('hidden');
-      $('history').innerHTML = state.history.map(historyHTML).join('');
+      $('history').innerHTML = poll.history.map(historyHTML).join('');
     } else {
       $('history-wrap').classList.add('hidden');
     }
@@ -307,10 +455,10 @@
 
   async function startNewRound() {
     const title = $('new-round-title').value.trim();
-    if (!title) { msg('Give the new round a title first, like "Who presents".', 'error'); return; }
-    if (!confirm('Save the "' + state.current.title + '" results and start a new round: "' + title + '"?')) return;
+    if (!title) { msg('Give the new round a title first.', 'error'); return; }
+    if (!confirm('Save the "' + poll.current.title + '" results and start a new round: "' + title + '"?')) return;
     try {
-      const r = await fetch('/api/rounds/new', {
+      const r = await fetch('/api/polls/' + pollId + '/rounds/new', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title })
@@ -318,20 +466,19 @@
       const data = await r.json();
       if (!r.ok) { msg(data.error || 'Something went wrong.', 'error'); return; }
       $('new-round-title').value = '';
+      localStorage.removeItem('qp-choice-' + pollId);
       msg('New round started: ' + title, 'ok');
-      await loadState();
-      renderWho();
-      show('step-who');
+      goStart();
     } catch (e) {
       msg('Could not reach the poll. Try again.', 'error');
     }
   }
 
   async function copyResults() {
-    const round = state.current;
-    const sorted = [...PEOPLE].sort((a, b) => round.tally[b] - round.tally[a]);
-    const text = round.title + '\n' + sorted.map(p => label(p) + ': ' + round.tally[p]).join('\n') +
-      '\n(' + round.totalVotes + ' of ' + round.totalPeople + ' voted)';
+    const round = poll.current;
+    const sorted = [...poll.options].sort((a, b) => round.tally[b] - round.tally[a]);
+    const text = round.title + '\n' + sorted.map(p => p + ': ' + round.tally[p]).join('\n') +
+      '\n(' + round.totalVotes + (round.totalVotes === 1 ? ' vote' : ' votes') + ')';
     try {
       await navigator.clipboard.writeText(text);
       msg('Results copied. Paste them anywhere to save.', 'ok');
@@ -340,20 +487,36 @@
     }
   }
 
-  $('back-btn').onclick = goWho;
-  $('fix-back').onclick = goWho;
+  $('back-btn').onclick = goStart;
+  $('fix-back').onclick = goStart;
   $('confirm-back').onclick = () => { pendingChoice = null; msg(''); renderVote(); show('step-vote'); };
   $('confirm-yes').onclick = castVote;
   $('fix-change').onclick = () => { msg(''); renderVote(); show('step-vote'); };
   $('fix-undo').onclick = undoVote;
   $('fix-results').onclick = () => { msg(''); showResults(); };
   $('see-results-btn').onclick = () => { msg(''); showResults(); };
+  $('vote-results-btn').onclick = () => { msg(''); showResults(); };
   $('refresh-btn').onclick = showResults;
-  $('results-vote-btn').onclick = goWho;
+  $('results-vote-btn').onclick = goStart;
   $('new-round-btn').onclick = startNewRound;
   $('copy-btn').onclick = copyResults;
+  $('home-btn').onclick = () => { location.href = '/'; };
+  $('copy-link-btn').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      msg('Link copied. Send it to everyone.', 'ok');
+    } catch (e) {
+      msg('Copy did not work on this device.', 'error');
+    }
+  };
 
-  goWho();
+  if (pollId) {
+    $('view-poll').classList.remove('hidden');
+    $('share-url').textContent = location.href;
+    goStart();
+  } else {
+    loadHome();
+  }
 </script>
 </body>
 </html>
